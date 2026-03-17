@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deutsch Meister - VWO 3</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{font-family:'Inter',system-ui,sans-serif;margin:0;padding:0;box-sizing:border-box}
+body{background:#0F172A;color:#E2E8F0}
+@keyframes confettiFall{0%{transform:translateY(-20px) rotate(0deg);opacity:1}100%{transform:translateY(100vh) rotate(720deg);opacity:0}}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(16,185,129,0.5)}50%{box-shadow:0 0 0 12px rgba(16,185,129,0)}}
+@keyframes scaleIn{0%{transform:scale(0.8);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes slideUp{0%{transform:translateY(20px);opacity:0}100%{transform:translateY(0);opacity:1}}
+@keyframes flipIn{0%{transform:rotateY(90deg);opacity:0}100%{transform:rotateY(0);opacity:1}}
+.confetti{position:fixed;width:10px;height:10px;top:-10px;z-index:9999;pointer-events:none;animation:confettiFall 2.5s ease-out forwards}
+.shake{animation:shake 0.4s ease-in-out}
+.pulse{animation:pulseGlow 2s infinite}
+.pop{animation:scaleIn 0.3s ease-out}
+.slideUp{animation:slideUp 0.4s ease-out}
+.flipIn{animation:flipIn 0.4s ease-out}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:#1E293B}
+::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState, useEffect, useMemo, useCallback, useRef} = React;
+
+/* ==================== TEXT-TO-SPEECH ==================== */
+const speak=(text,lang="de-DE")=>{
+    if(!window.speechSynthesis)return;
+    window.speechSynthesis.cancel();
+    // Strip markdown-like formatting and fill-in blanks
+    const clean=text.replace(/___+/g,"...").replace(/→/g,"").replace(/[_*#]/g,"").trim();
+    // Extract German parts: after → or full text if it looks German
+    const u=new SpeechSynthesisUtterance(clean);
+    u.lang=lang;u.rate=0.85;u.pitch=1;
+    // Try to find a German voice
+    const voices=window.speechSynthesis.getVoices();
+    const deVoice=voices.find(v=>v.lang.startsWith("de"))||voices.find(v=>v.lang.includes("DE"));
+    if(deVoice)u.voice=deVoice;
+    window.speechSynthesis.speak(u);
+};
+
+const SpeakBtn=({text,lang="de-DE",size=18})=>{
+    const [playing,setPlaying]=useState(false);
+    const handleClick=(e)=>{
+        e.stopPropagation();
+        if(playing){window.speechSynthesis.cancel();setPlaying(false);return;}
+        setPlaying(true);
+        window.speechSynthesis.cancel();
+        const clean=text.replace(/___+/g,"...").replace(/→/g,"").replace(/[_*#]/g,"").trim();
+        const u=new SpeechSynthesisUtterance(clean);
+        u.lang=lang;u.rate=0.85;u.pitch=1;
+        const voices=window.speechSynthesis.getVoices();
+        const deVoice=voices.find(v=>v.lang.startsWith("de"))||voices.find(v=>v.lang.includes("DE"));
+        if(deVoice)u.voice=deVoice;
+        u.onend=()=>setPlaying(false);
+        u.onerror=()=>setPlaying(false);
+        window.speechSynthesis.speak(u);
+    };
+    return <button onClick={handleClick} title="Uitspreken" style={{background:"none",border:"none",cursor:"pointer",fontSize:size,padding:"2px 4px",opacity:playing?1:0.6,transition:"opacity 0.2s",filter:playing?"brightness(1.3)":"none"}}>{playing?"🔊":"🔈"}</button>;
+};
+
+// Extract German text from a question for TTS
+const extractDE=(q)=>{
+    // If question contains →, get the German part
+    const m=q.q.match(/→\s*(.+?)(?:\?|$)/);
+    if(m)return m[1].replace(/___+/g,"...").trim();
+    // For MC: return the correct answer option
+    if(q.type==="mc"&&q.opts)return q.opts[q.ans];
+    // For fill: return the answer
+    return q.ans||"";
+};
+
+/* ==================== QUESTIONS (80) ==================== */
+const QUESTIONS = [
+/* --- SECTIE 1: Sprachmittel (20 vragen) --- */
+{id:1,sec:"spr",type:"fill",q:"Vertaal: 'Heb je zin om met mij te winkelen?' → Hast du ___, mit mir shoppen zu gehen?",ans:"Lust",expl:"'Heb je zin om...' = 'Hast du Lust, ... zu ...'"},
+{id:2,sec:"spr",type:"mc",q:"Hoe vertaal je 'Heb je eigenlijk al plannen?' naar het Duits?",opts:["Hast du eigentlich schon was vor?","Hast du wirklich schon Pläne?","Hast du endlich was vor?","Hast du eigentlich schon geplant?"],ans:0,expl:"'Heb je eigenlijk al plannen?' = 'Hast du eigentlich schon was vor?'"},
+{id:3,sec:"spr",type:"fill",q:"Vertaal: 'Dan kan ik helaas niet, omdat ik ... heb.' → Da kann ich ___ nicht, weil ich ... habe.",ans:"leider",expl:"'helaas' = 'leider'"},
+{id:4,sec:"spr",type:"mc",q:"Hoe zeg je '... zullen we met elkaar afspreken?' in het Duits?",opts:["... wollen wir uns treffen?","... sollen wir uns treffen?","... möchten wir treffen?","... können wir treffen?"],ans:0,expl:"'Zullen we afspreken' → '... wollen wir uns treffen?'"},
+{id:5,sec:"spr",type:"fill",q:"'We kunnen voor de ingang met elkaar afspreken.' → Wir können uns vor dem ___ treffen.",ans:"Eingang",expl:"'ingang' = 'Eingang'"},
+{id:6,sec:"spr",type:"mc",q:"Hoe vertaal je 'Ik zou liever ...' naar het Duits?",opts:["Ich würde lieber ...","Ich wollte lieber ...","Ich möchte lieber ...","Ich hätte lieber ..."],ans:0,expl:"'Ik zou liever ...' = 'Ich würde lieber ...'"},
+{id:7,sec:"spr",type:"fill",q:"'Wat vond je van ...?' → Wie hat dir ... ___?",ans:"gefallen",expl:"'Wat vond je van ...?' = 'Wie hat dir ... gefallen?'"},
+{id:8,sec:"spr",type:"mc",q:"Hoe vertaal je 'Het was leuk' naar het Duits?",opts:["Es hat Spaß gemacht.","Es war Spaß.","Es hatte Spaß.","Es ist lustig gewesen."],ans:0,expl:"'Het was leuk' = 'Es hat Spaß gemacht.'"},
+{id:9,sec:"spr",type:"fill",q:"'Heb je zin om in de vakantie met mij te gaan?' → Hast du Lust, mit mir in den ___ zu gehen?",ans:"Ferien",expl:"'vakantie' = 'Ferien' (meervoud in het Duits)"},
+{id:10,sec:"spr",type:"mc",q:"'We kunnen op zaterdag afspreken' wordt in het Duits:",opts:["Wir können uns am Samstag treffen.","Wir können auf Samstag treffen.","Wir können im Samstag treffen.","Wir können zum Samstag treffen."],ans:0,expl:"Op + dag → 'am' + dag. 'Wir können uns am Samstag treffen.'"},
+{id:11,sec:"spr",type:"fill",q:"'Zullen we met z'n vieren ...?' → Wollen wir zu ___ ...?",ans:"viert",expl:"'met z'n vieren' = 'zu viert'"},
+{id:12,sec:"spr",type:"tf",q:"'Heb je zin om ...' vertaal je als 'Hast du Lust, ... zu ...'",ans:true,expl:"Correct! 'Heb je zin om ...' = 'Hast du Lust, ... zu ...'"},
+{id:13,sec:"spr",type:"mc",q:"Welk voorzetsel gebruik je bij 'voor de ingang afspreken'?",opts:["vor dem Eingang","bei dem Eingang","an dem Eingang","für den Eingang"],ans:0,expl:"'voor de ingang' = 'vor dem Eingang' (Dativ na plaats)"},
+{id:14,sec:"spr",type:"fill",q:"'Da kann ich leider nicht, ___ ich ... habe.' Welk voegwoord?",ans:"weil",expl:"'omdat' = 'weil' (let op: werkwoord naar einde!)"},
+{id:15,sec:"spr",type:"open",q:"Vertaal volledig: 'Heb je zin om op 22 februari met mij naar het museum te gaan?'",kw:["Hast","Lust","mir","22. Februar","Museum","gehen"],expl:"Hast du Lust, mit mir am 22. Februar ins Museum zu gehen?"},
+{id:16,sec:"spr",type:"mc",q:"Hoe vertaal je 'Wat vond je van de film?'",opts:["Wie hat dir der Film gefallen?","Was hast du von dem Film gedacht?","Wie findest du den Film?","Was denkst du über den Film?"],ans:0,expl:"'Wat vond je van ...' = 'Wie hat dir ... gefallen?' (Perfekt)"},
+{id:17,sec:"spr",type:"fill",q:"'Het was ... leuk.' → Es hat ... Spaß ___.",ans:"gemacht",expl:"'Spaß machen' → Partizip: 'gemacht'. 'Es hat Spaß gemacht.'"},
+{id:18,sec:"spr",type:"tf",q:"'Ich würde lieber ...' betekent 'Ik zou liever ...'",ans:true,expl:"Correct! 'würde lieber' = 'zou liever'"},
+{id:19,sec:"spr",type:"mc",q:"Welke zin is correct voor 'We kunnen ons om 3 uur treffen'?",opts:["Wir können uns um 3 Uhr treffen.","Wir können uns am 3 Uhr treffen.","Wir können uns in 3 Uhr treffen.","Wir können sich um 3 Uhr treffen."],ans:0,expl:"Tijdstip → 'um' + tijd. 'Wir' → 'uns' (niet 'sich')."},
+{id:20,sec:"spr",type:"fill",q:"'Vervolgens ben ik naar een wedstrijd gegaan.' → ___ bin ich zu einem Spiel gegangen.",ans:"Anschließend",expl:"'Vervolgens' = 'Anschließend'"},
+
+/* --- SECTIE 2: Schreibmittel (20 vragen) --- */
+{id:21,sec:"schr",type:"fill",q:"'Ik wist niet dat het zo leuk kon zijn.' → Ich ___ nicht, dass es so viel Spaß machen kann.",ans:"wusste",expl:"'wist' (Präteritum van wissen) = 'wusste'"},
+{id:22,sec:"schr",type:"mc",q:"Hoe vertaal je 'Heb je al plannen voor het weekend?'",opts:["Hast du am Wochenende schon was vor?","Hast du für das Wochenende schon geplant?","Hast du im Wochenende Pläne?","Hast du zum Wochenende was vor?"],ans:0,expl:"'voor het weekend' → 'am Wochenende' (niet 'für das')"},
+{id:23,sec:"schr",type:"fill",q:"'Eerst hebben we ons omgekleed en daarna ...' → ___ haben wir uns schick gemacht und danach ...",ans:"Zuerst",expl:"'Eerst' = 'Zuerst'"},
+{id:24,sec:"schr",type:"mc",q:"'Weet je wat ik gisteren heb gedaan?' in het Duits:",opts:["Weißt du, was ich gestern alles gemacht habe?","Wusstest du, was ich gestern getan habe?","Kennst du, was ich gestern gemacht habe?","Weißt du, was ich gestern alles mache?"],ans:0,expl:"'Weet je' = 'Weißt du' (Präsens). Bijzin: werkwoord naar einde → 'gemacht habe'."},
+{id:25,sec:"schr",type:"fill",q:"'Toen hij eindelijk kwam, begon hij meteen te zingen.' → Als er endlich kam, ___ er sofort an zu singen.",ans:"fing",expl:"'begon' = 'fing' (Präteritum van 'anfangen'). 'fing ... an zu singen'"},
+{id:26,sec:"schr",type:"mc",q:"'Ik ben pas om één uur 's nachts naar huis gegaan.' Wat is correct?",opts:["Ich bin erst um ein Uhr nachts nach Hause gegangen.","Ich bin nur um ein Uhr nachts nach Hause gegangen.","Ich ging erst um ein Uhr nachts zu Hause.","Ich habe erst um ein Uhr nachts nach Hause gegangen."],ans:0,expl:"'pas' = 'erst'. 'naar huis' = 'nach Hause'. Perfekt met 'bin ... gegangen'."},
+{id:27,sec:"schr",type:"fill",q:"'Zullen we op zondag gaan tennissen of klimmen?' → Wollen wir am Sonntag Tennis spielen oder ___?",ans:"klettern",expl:"'klimmen' = 'klettern'"},
+{id:28,sec:"schr",type:"mc",q:"Welk woord betekent 'vervolgens/daarna'?",opts:["anschließend","endlich","eigentlich","zuerst"],ans:0,expl:"'Vervolgens' = 'anschließend'. 'endlich' = 'eindelijk'. 'eigentlich' = 'eigenlijk'. 'zuerst' = 'eerst'."},
+{id:29,sec:"schr",type:"fill",q:"'Vervolgens ben ik met Moritz naar een voetbalwedstrijd gegaan.' → Anschließend bin ich mit Moritz zu einem ___ gegangen.",ans:"Fußballspiel",expl:"'voetbalwedstrijd' = 'Fußballspiel'"},
+{id:30,sec:"schr",type:"tf",q:"'nach Hause' betekent 'naar huis' (richting) en 'zu Hause' betekent 'thuis' (locatie).",ans:true,expl:"Correct! Richting → 'nach Hause'. Locatie → 'zu Hause'."},
+{id:31,sec:"schr",type:"mc",q:"Welk voorzetsel gebruik je bij een datum? 'op 22 februari' →",opts:["am 22. Februar","auf dem 22. Februar","im 22. Februar","an 22. Februar"],ans:0,expl:"Bij datums: 'am' + dag/datum. 'am 22. Februar'"},
+{id:32,sec:"schr",type:"fill",q:"'Weet je, wat ik gisteren allemaal heb gedaan?' → Weißt du, was ich ___ alles gemacht habe?",ans:"gestern",expl:"'gisteren' = 'gestern'"},
+{id:33,sec:"schr",type:"open",q:"Vertaal volledig: 'Eerst hebben we ons omgekleed en daarna zijn we naar het feest gegaan.'",kw:["Zuerst","schick","gemacht","danach","Fest","gegangen"],expl:"Zuerst haben wir uns schick gemacht und danach sind wir zum Fest gegangen."},
+{id:34,sec:"schr",type:"mc",q:"'pas' in 'Ik ben pas om 1 uur naar huis gegaan' vertaal je als:",opts:["erst","nur","noch","schon"],ans:0,expl:"'pas' (tijdstip) = 'erst'. 'Ich bin erst um 1 Uhr nach Hause gegangen.'"},
+{id:35,sec:"schr",type:"fill",q:"'Toen hij eindelijk kwam' → Als er ___ kam",ans:"endlich",expl:"'eindelijk' = 'endlich'"},
+{id:36,sec:"schr",type:"tf",q:"In de zin 'Weißt du, was ich gestern gemacht habe?' staat het werkwoord in de bijzin aan het einde.",ans:true,expl:"Correct! Na 'dass', 'was', 'weil', etc. gaat het werkwoord naar het einde van de bijzin."},
+{id:37,sec:"schr",type:"mc",q:"Hoe vertaal je 'Ik ben met Moritz naar een voetbalwedstrijd gegaan'?",opts:["Ich bin mit Moritz zu einem Fußballspiel gegangen.","Ich habe mit Moritz zu einem Fußballspiel gegangen.","Ich bin mit Moritz nach einem Fußballspiel gegangen.","Ich ging mit Moritz an ein Fußballspiel."],ans:0,expl:"'gaan' → Perfekt met 'sein': 'bin ... gegangen'. 'naar' (richting) = 'zu + Dativ'."},
+{id:38,sec:"schr",type:"fill",q:"'Wollen wir am ___ Tennis spielen?' Vul de dag in voor 'zondag'.",ans:"Sonntag",expl:"'zondag' = 'Sonntag'"},
+{id:39,sec:"schr",type:"mc",q:"Welke tijdsaanduiding past NIET bij 'am'?",opts:["am drei Uhr","am Montag","am Wochenende","am 5. März"],ans:0,expl:"Bij een tijdstip (uur) gebruik je 'um', niet 'am'. 'um drei Uhr'. Bij dagen/datums: 'am'."},
+{id:40,sec:"schr",type:"open",q:"Vertaal: 'Ik wist niet dat het zo leuk kon zijn.'",kw:["wusste","nicht","dass","Spaß","machen","kann"],expl:"Ich wusste nicht, dass es so viel Spaß machen kann."},
+
+/* --- SECTIE 3: Verben & Vervoegingen (20 vragen) --- */
+{id:41,sec:"verb",type:"fill",q:"Vervoeg 'sein' in Präsens: ich ___",ans:"bin",expl:"sein: ich bin, du bist, er ist, wir sind, ihr seid, sie sind"},
+{id:42,sec:"verb",type:"fill",q:"Vervoeg 'haben' in Präsens: du ___",ans:"hast",expl:"haben: ich habe, du hast, er hat, wir haben, ihr habt, sie haben"},
+{id:43,sec:"verb",type:"fill",q:"Vervoeg 'werden' in Präsens: er/sie/es ___",ans:"wird",expl:"werden: ich werde, du wirst, er/sie/es wird, wir werden, ihr werdet, sie werden"},
+{id:44,sec:"verb",type:"mc",q:"Welke vorm is correct? 'sein' in Präteritum: wir ___",opts:["waren","warten","wären","warent"],ans:0,expl:"sein Präteritum: ich war, du warst, er war, wir waren, ihr wart, sie waren"},
+{id:45,sec:"verb",type:"fill",q:"Vervoeg 'haben' in Präteritum: ich ___",ans:"hatte",expl:"haben Präteritum: ich hatte, du hattest, er hatte, wir hatten, ihr hattet, sie hatten"},
+{id:46,sec:"verb",type:"fill",q:"Vervoeg 'werden' in Präteritum: du ___",ans:"wurdest",expl:"werden Präteritum: ich wurde, du wurdest, er wurde, wir wurden, ihr wurdet, sie wurden"},
+{id:47,sec:"verb",type:"mc",q:"Wat is het Partizip van 'sein'?",opts:["gewesen","gesein","geworden","gewest"],ans:0,expl:"sein → ich bin gewesen. (met 'sein' als hulpwerkwoord)"},
+{id:48,sec:"verb",type:"fill",q:"Het Partizip van 'haben' is: ___",ans:"gehabt",expl:"haben → ich habe gehabt"},
+{id:49,sec:"verb",type:"fill",q:"Het Partizip van 'werden' is: ___",ans:"geworden",expl:"werden → ich bin geworden"},
+{id:50,sec:"verb",type:"mc",q:"Bij 'heißen' (stam op sisklank): wat is de du-vorm?",opts:["du heißt","du heißst","du heißest","du hießt"],ans:0,expl:"Sisklank-regel: stam op s, ss, ß, x, z → du-vorm eindigt op -t (niet -st). Dus: du heißt."},
+{id:51,sec:"verb",type:"tf",q:"Bij werkwoorden met een stam op -d of -t (zoals 'reden') krijg je een extra -e- bij du, er/sie/es en ihr.",ans:true,expl:"Correct! reden: du redest, er redet, ihr redet (extra -e- voor de uitgang)."},
+{id:52,sec:"verb",type:"fill",q:"Vervoeg 'antworten' (stam op -t): er/sie/es ___",ans:"antwortet",expl:"Stam 'antwort-' + extra -e- + t = 'antwortet'"},
+{id:53,sec:"verb",type:"mc",q:"Welke werkwoorden krijgen een extra -e- bij du/er/ihr? (stam op medeklinker + -m/-n)",opts:["atmen, öffnen, rechnen, zeichnen","spielen, machen, laufen, gehen","sein, haben, werden","können, dürfen, wissen"],ans:0,expl:"Stam op medeklinker + -m/-n: atmen, öffnen, regnen, zeichnen, rechnen → extra -e-."},
+{id:54,sec:"verb",type:"fill",q:"Vervoeg 'atmen' (ademen): du ___",ans:"atmest",expl:"atmen: stam 'atm-' + extra -e- + st = 'atmest' (du atmest)"},
+{id:55,sec:"verb",type:"fill",q:"Vervoeg 'können' in Präsens: ich ___",ans:"kann",expl:"können: ich kann, du kannst, er kann, wir können, ihr könnt, sie können"},
+{id:56,sec:"verb",type:"mc",q:"Vervoeg 'dürfen' in Präsens: er/sie/es ___",opts:["darf","dürft","darft","dürft"],ans:0,expl:"dürfen: ich darf, du darfst, er/sie/es darf, wir dürfen, ihr dürft, sie dürfen"},
+{id:57,sec:"verb",type:"fill",q:"Vervoeg 'wissen' in Präsens: ich ___",ans:"weiß",expl:"wissen: ich weiß, du weißt, er weiß, wir wissen, ihr wisst, sie wissen"},
+{id:58,sec:"verb",type:"mc",q:"De beleefdheidsvorm 'u' vertaal je met:",opts:["Sie (hoofdletter)","sie (kleine letter)","du","ihr"],ans:0,expl:"De beleefdheidsvorm is altijd 'Sie' met hoofdletter + werkwoord als bij 'sie' (meervoud)."},
+{id:59,sec:"verb",type:"fill",q:"Vervoeg 'sein' in Präteritum: ihr ___",ans:"wart",expl:"sein Präteritum: ich war, du warst, er war, wir waren, ihr wart, sie waren"},
+{id:60,sec:"verb",type:"open",q:"Vervoeg 'werden' volledig in Präsens (alle 6 vormen).",kw:["werde","wirst","wird","werden","werdet","werden"],expl:"ich werde, du wirst, er/sie/es wird, wir werden, ihr werdet, sie/Sie werden"},
+
+/* --- SECTIE 4: Partizip & Sterke werkwoorden (20 vragen) --- */
+{id:61,sec:"part",type:"mc",q:"Hoe wordt het Partizip van zwakke werkwoorden gevormd?",opts:["ge + stam + t","ge + stam + en","stam + t","ge + stam + et"],ans:0,expl:"Zwak Partizip: ge + stam + t. Bijv: hören → gehört, spielen → gespielt."},
+{id:62,sec:"part",type:"fill",q:"Wat is het Partizip van 'hören'?",ans:"gehört",expl:"hören → ge + hör + t = gehört"},
+{id:63,sec:"part",type:"fill",q:"Wat is het Partizip van 'spielen'?",ans:"gespielt",expl:"spielen → ge + spiel + t = gespielt"},
+{id:64,sec:"part",type:"mc",q:"Werkwoorden op -ieren: hoe wordt het Partizip gevormd?",opts:["stam + t (zonder ge-)","ge + stam + t","ge + stam + iert","stam + iert"],ans:0,expl:"Bij -ieren: GEEN ge-! Stam + t. fotografieren → fotografiert."},
+{id:65,sec:"part",type:"fill",q:"Wat is het Partizip van 'fotografieren'?",ans:"fotografiert",expl:"fotografieren → fotograf + ier + t = fotografiert (zonder ge-!)"},
+{id:66,sec:"part",type:"mc",q:"Werkwoorden met be- of ver-: hoe wordt het Partizip gevormd?",opts:["stam + t (zonder ge-)","ge + stam + t","be/ver + ge + stam + t","ge + be/ver + stam + t"],ans:0,expl:"Bij be-/ver-: GEEN ge-! Stam + t. versorgen → versorgt, besuchen → besucht."},
+{id:67,sec:"part",type:"fill",q:"Wat is het Partizip van 'besuchen'?",ans:"besucht",expl:"besuchen → besuch + t = besucht (zonder ge-!)"},
+{id:68,sec:"part",type:"fill",q:"Wat is het Partizip van 'versorgen'?",ans:"versorgt",expl:"versorgen → versorg + t = versorgt (zonder ge-!)"},
+{id:69,sec:"part",type:"tf",q:"Het Partizip van sterke werkwoorden wordt anders gevormd dan zwakke en moet je uit je hoofd leren.",ans:true,expl:"Correct! Sterke werkwoorden hebben onregelmatige Partizip-vormen. Die staan in de Lernliste."},
+{id:70,sec:"part",type:"fill",q:"Wat is het Partizip van 'schreiben'?",ans:"geschrieben",expl:"schreiben → geschrieben (sterk werkwoord)"},
+{id:71,sec:"part",type:"fill",q:"Wat is het Partizip van 'essen'?",ans:"gegessen",expl:"essen → gegessen (sterk werkwoord)"},
+{id:72,sec:"part",type:"fill",q:"Wat is het Partizip van 'fahren'?",ans:"gefahren",expl:"fahren → gefahren (sterk werkwoord)"},
+{id:73,sec:"part",type:"mc",q:"Wat is het Partizip van 'gehen'?",opts:["gegangen","gegeht","gegangt","gegehen"],ans:0,expl:"gehen → gegangen (sterk werkwoord, moet je leren!)"},
+{id:74,sec:"part",type:"fill",q:"Wat is het Partizip van 'trinken'?",ans:"getrunken",expl:"trinken → getrunken (sterk werkwoord)"},
+{id:75,sec:"part",type:"fill",q:"Wat is het Partizip van 'lesen'?",ans:"gelesen",expl:"lesen → gelesen (sterk werkwoord)"},
+{id:76,sec:"part",type:"mc",q:"Wat is het Partizip van 'nehmen'?",opts:["genommen","genehmt","genommen","genahmt"],ans:0,expl:"nehmen → genommen (sterk werkwoord)"},
+{id:77,sec:"part",type:"fill",q:"Wat is het Partizip van 'schneiden'?",ans:"geschnitten",expl:"schneiden → geschnitten (sterk werkwoord)"},
+{id:78,sec:"part",type:"fill",q:"Wat is het Partizip van 'bleiben'?",ans:"geblieben",expl:"bleiben → geblieben (sterk werkwoord)"},
+{id:79,sec:"part",type:"mc",q:"Wat is het Partizip van 'denken'?",opts:["gedacht","gedenkt","gedenken","gedankt"],ans:0,expl:"denken → gedacht (sterk/gemengd werkwoord)"},
+{id:80,sec:"part",type:"open",q:"Noem het Partizip van deze 5 sterke werkwoorden: biegen, bringen, fliegen, sehen, kommen.",kw:["gebogen","gebracht","geflogen","gesehen","gekommen"],expl:"biegen→gebogen, bringen→gebracht, fliegen→geflogen, sehen→gesehen, kommen→gekommen"}
+];
+
+/* ==================== THEORY ==================== */
+const THEORY = {
+  "spr": [
+    {title:"Iemand uitnodigen",content:`Heb je ... eigenlijk al plannen? → Hast du ... eigentlich schon was vor?
+Heb je zin om in de vakantie met mij ... te gaan? → Hast du Lust, mit mir in den Ferien ... zu gehen?
+Heb je zin om ... met mij te winkelen? → Hast du Lust, mit mir ... shoppen zu gehen?
+
+Let op de structuur: Hast du Lust, ... zu + infinitief`},
+    {title:"Een afspraak maken",content:`Dan kan ik helaas niet, omdat ik ... heb. → Da kann ich leider nicht, weil ich ... habe.
+... zullen we met elkaar afspreken? → ... wollen wir uns treffen?
+We kunnen ... voor de ingang afspreken. → Wir können uns ... vor dem Eingang treffen.
+We kunnen op zaterdag ... afspreken. → Wir können uns am Samstag ... treffen.
+Zullen we met z'n vieren ... en ...? → Wollen wir zu viert ... und ...?
+
+Let op: 'weil' → werkwoord naar het einde!`},
+    {title:"Je mening geven",content:`Ik zou liever ... → Ich würde lieber ...
+Wat vond je van ...? → Wie hat dir ... gefallen?
+Het was ... leuk. → Es hat ... Spaß gemacht.
+
+Let op: 'gefallen' en 'Spaß machen' zijn vaste uitdrukkingen!`}
+  ],
+  "schr": [
+    {title:"Gebeurtenissen in het verleden",content:`Ik wist niet dat het zo leuk kon zijn.
+→ Ich wusste nicht, dass es so viel Spaß machen kann.
+
+Heb je al plannen voor het weekend?
+→ Hast du am Wochenende schon was vor?
+
+Eerst hebben we ons omgekleed en daarna ...
+→ Zuerst haben wir uns schick gemacht und danach ...
+
+Weet je, wat ik gisteren allemaal heb gedaan?
+→ Weißt du, was ich gestern alles gemacht habe?
+
+Toen hij eindelijk kwam, begon hij meteen te zingen.
+→ Als er endlich kam, fing er sofort an zu singen.`},
+    {title:"Tijdsaanduidingen",content:`Tijdstip: um + uur → um ein Uhr, um drei Uhr
+Dag: am + dag → am Montag, am Sonntag
+Datum: am + datum → am 22. Februar
+Weekend: am Wochenende
+
+Ik ben pas om 1 uur 's nachts naar huis gegaan.
+→ Ich bin erst um ein Uhr nachts nach Hause gegangen.
+
+Zullen we op zondag tennissen of klimmen?
+→ Wollen wir am Sonntag Tennis spielen oder klettern?
+
+Heb je zin om op 22 februari met mij naar het museum te gaan?
+→ Hast du Lust, mit mir am 22. Februar ins Museum zu gehen?`},
+    {title:"Verbindingswoorden",content:`Eerst → Zuerst
+Daarna/vervolgens → Danach / Anschließend
+Toen → Als (verleden) / Dann
+Eindelijk → Endlich
+Pas (tijdstip) → Erst
+
+Let op: na 'dass', 'weil', 'was', 'als' etc. → werkwoord naar het EINDE!
+Bijv: "Ich wusste nicht, dass es so viel Spaß machen kann."`}
+  ],
+  "verb": [
+    {title:"sein, haben, werden – Präsens",content:`SEIN (zijn)          HABEN (hebben)       WERDEN (worden)
+ich bin              ich habe              ich werde
+du bist              du hast               du wirst
+er/sie/es ist        er/sie/es hat         er/sie/es wird
+wir sind             wir haben             wir werden
+ihr seid             ihr habt              ihr werdet
+sie/Sie sind         sie/Sie haben         sie/Sie werden
+
+Let op: beleefdheidsvorm 'u' → Sie (altijd hoofdletter!)`},
+    {title:"sein, haben, werden – Präteritum",content:`SEIN                 HABEN                WERDEN
+ich war              ich hatte             ich wurde
+du warst             du hattest            du wurdest
+er/sie/es war        er/sie/es hatte       er/sie/es wurde
+wir waren            wir hatten            wir wurden
+ihr wart             ihr hattet            ihr wurdet
+sie/Sie waren        sie/Sie hatten        sie/Sie wurden`},
+    {title:"sein, haben, werden – Partizip",content:`sein → ich bin gewesen (met 'sein')
+haben → ich habe gehabt (met 'haben')
+werden → ich bin geworden (met 'sein')`},
+    {title:"Sisklank-regel",content:`Als de stam eindigt op een sisklank (s, ss, ß, x, z):
+→ du-vorm: -t in plaats van -st
+
+heißen: du heißt (NIET: du heißst)
+reisen: du reist
+grüßen: du grüßt`},
+    {title:"Stam op -d of -t",content:`Extra -e- bij de uitgangen -st (du) en -t (er/sie/es, man, ihr)
+
+reden (praten):     antworten:
+ich rede            ich antworte
+du redest           du antwortest
+er/sie/es redet     er/sie/es antwortet
+wir reden           wir antworten
+ihr redet           ihr antwortet
+sie reden           sie antworten
+
+OOK in het Partizip: geredet, geantwortet`},
+    {title:"Stam op medeklinker + -m/-n",content:`Extra -e- bij du, er/sie/es, man, ihr
+
+atmen (ademen):     öffnen (openen):
+ich atme            ich öffne
+du atmest           du öffnest
+er/sie/es atmet     er/sie/es öffnet
+wir atmen           wir öffnen
+ihr atmet           ihr öffnet
+sie atmen           sie öffnen
+
+Geldt ook voor: regnen, zeichnen, rechnen`},
+    {title:"können, dürfen, wissen – Präsens",content:`KÖNNEN (kunnen)      DÜRFEN (mogen)       WISSEN (weten)
+ich kann             ich darf              ich weiß
+du kannst            du darfst             du weißt
+er/sie/es kann       er/sie/es darf        er/sie/es weiß
+wir können           wir dürfen            wir wissen
+ihr könnt            ihr dürft             ihr wisst
+sie/Sie können       sie/Sie dürfen        sie/Sie wissen`}
+  ],
+  "part": [
+    {title:"Partizip zwakke werkwoorden",content:`Regel: ge + stam + t
+
+hören → gehört
+spielen → gespielt
+machen → gemacht
+
+Werkwoorden op -ieren: stam + t (GEEN ge-!)
+fotografieren → fotografiert
+telefonieren → telefoniert
+
+Werkwoorden met be- of ver-: stam + t (GEEN ge-!)
+besuchen → besucht
+versorgen → versorgt
+verkaufen → verkauft`},
+    {title:"Partizip sterke werkwoorden",content:`Sterke werkwoorden hebben onregelmatige vormen.
+Je MOET deze uit je hoofd leren!
+
+Het Partizip eindigt meestal op -en (niet -t):
+schreiben → geschrieben
+essen → gegessen
+fahren → gefahren`},
+    {title:"Overzicht sterke werkwoorden",content:`biegen → gebogen         laufen → gelaufen
+beginnen → begonnen      lesen → gelesen
+bleiben → geblieben      nehmen → genommen
+bringen → gebracht       schlafen → geschlafen
+denken → gedacht         schneiden → geschnitten
+einsteigen → eingestiegen  schreiben → geschrieben
+essen → gegessen         sehen → gesehen
+fahren → gefahren        stehen → gestanden
+finden → gefunden        schwimmen → geschwommen
+fliegen → geflogen       tun → getan
+geben → gegeben          trinken → getrunken
+gehen → gegangen         verbrennen → verbrannt
+halten → gehalten        werden → geworden
+kommen → gekommen        wissen → gewusst`}
+  ]
+};
+
+/* ==================== FLASHCARD DATA ==================== */
+const FLASHCARDS = {
+  "verb-praesens": {title:"sein/haben/werden Präsens",cards:[
+    {f:"ich ___ (sein)",b:"bin"},{f:"du ___ (sein)",b:"bist"},{f:"er ___ (sein)",b:"ist"},{f:"wir ___ (sein)",b:"sind"},{f:"ihr ___ (sein)",b:"seid"},{f:"sie ___ (sein)",b:"sind"},
+    {f:"ich ___ (haben)",b:"habe"},{f:"du ___ (haben)",b:"hast"},{f:"er ___ (haben)",b:"hat"},{f:"wir ___ (haben)",b:"haben"},{f:"ihr ___ (haben)",b:"habt"},
+    {f:"ich ___ (werden)",b:"werde"},{f:"du ___ (werden)",b:"wirst"},{f:"er ___ (werden)",b:"wird"},{f:"wir ___ (werden)",b:"werden"},{f:"ihr ___ (werden)",b:"werdet"}
+  ]},
+  "verb-praeteritum": {title:"sein/haben/werden Präteritum",cards:[
+    {f:"ich ___ (sein Prät.)",b:"war"},{f:"du ___ (sein Prät.)",b:"warst"},{f:"wir ___ (sein Prät.)",b:"waren"},{f:"ihr ___ (sein Prät.)",b:"wart"},
+    {f:"ich ___ (haben Prät.)",b:"hatte"},{f:"du ___ (haben Prät.)",b:"hattest"},{f:"wir ___ (haben Prät.)",b:"hatten"},
+    {f:"ich ___ (werden Prät.)",b:"wurde"},{f:"du ___ (werden Prät.)",b:"wurdest"},{f:"wir ___ (werden Prät.)",b:"wurden"}
+  ]},
+  "modal": {title:"können/dürfen/wissen Präsens",cards:[
+    {f:"ich ___ (können)",b:"kann"},{f:"du ___ (können)",b:"kannst"},{f:"er ___ (können)",b:"kann"},{f:"wir ___ (können)",b:"können"},{f:"ihr ___ (können)",b:"könnt"},
+    {f:"ich ___ (dürfen)",b:"darf"},{f:"du ___ (dürfen)",b:"darfst"},{f:"er ___ (dürfen)",b:"darf"},{f:"wir ___ (dürfen)",b:"dürfen"},{f:"ihr ___ (dürfen)",b:"dürft"},
+    {f:"ich ___ (wissen)",b:"weiß"},{f:"du ___ (wissen)",b:"weißt"},{f:"er ___ (wissen)",b:"weiß"},{f:"wir ___ (wissen)",b:"wissen"},{f:"ihr ___ (wissen)",b:"wisst"}
+  ]},
+  "partizip": {title:"Partizip sterke werkwoorden",cards:[
+    {f:"biegen →",b:"gebogen"},{f:"beginnen →",b:"begonnen"},{f:"bleiben →",b:"geblieben"},{f:"bringen →",b:"gebracht"},{f:"denken →",b:"gedacht"},
+    {f:"einsteigen →",b:"eingestiegen"},{f:"essen →",b:"gegessen"},{f:"fahren →",b:"gefahren"},{f:"finden →",b:"gefunden"},{f:"fliegen →",b:"geflogen"},
+    {f:"geben →",b:"gegeben"},{f:"gehen →",b:"gegangen"},{f:"halten →",b:"gehalten"},{f:"kommen →",b:"gekommen"},{f:"laufen →",b:"gelaufen"},
+    {f:"lesen →",b:"gelesen"},{f:"nehmen →",b:"genommen"},{f:"schlafen →",b:"geschlafen"},{f:"schneiden →",b:"geschnitten"},{f:"schreiben →",b:"geschrieben"},
+    {f:"sehen →",b:"gesehen"},{f:"stehen →",b:"gestanden"},{f:"schwimmen →",b:"geschwommen"},{f:"tun →",b:"getan"},{f:"trinken →",b:"getrunken"},
+    {f:"verbrennen →",b:"verbrannt"},{f:"werden →",b:"geworden"},{f:"wissen →",b:"gewusst"}
+  ]}
+};
+
+/* ==================== TIPS ==================== */
+const TIPS={note:"Zorg dat je alle vervoegingen en Partizip-vormen beheerst voor een uitstekend cijfer!",tables:{"spr":"Ken alle Sprachmittel-zinnen NL→DE uit je hoofd.","schr":"Oefen de tijdsaanduidingen (am/um) en bijzin-woordvolgorde.","verb":"Vervoeg sein/haben/werden foutloos in Präsens én Präteritum.","part":"Leer ALLE sterke Partizip-vormen + ken de regels voor zwak/be-/ver-/-ieren."},ex:{"spr":"Vertaal elke NL-zin naar Duits en controleer.","schr":"Schrijf korte stukjes in het Duits met tijdsaanduidingen.","verb":"Oefen vervoegingen hardop: ich bin, du bist, er ist...","part":"Maak flashcards van alle sterke werkwoorden!"}};
+
+/* ==================== APP ==================== */
+const App=()=>{
+    const [name,setName]=useState("");
+    const [started,setStarted]=useState(false);
+    const [view,setView]=useState("dash");
+    const [xp,setXp]=useState(0);
+    const [stats,setStats]=useState({});
+    const [streak,setStreak]=useState(0);
+    const [bestStreak,setBestStreak]=useState(0);
+    const [pI,setPi]=useState(0);
+    const [pW,setPw]=useState(false);
+    const [pQs,setPqs]=useState([]);
+    const [tI,setTi]=useState(0);
+    const [tW,setTw]=useState(false);
+    const [tQs,setTqs]=useState([]);
+    const [tSc,setTsc]=useState(0);
+    const [tTm,setTtm]=useState(0);
+    const [tDn,setTdn]=useState(false);
+    const [thSec,setThSec]=useState("spr");
+    const [showTips,setShowTips]=useState(false);
+    const [weakPoints,setWeakPoints]=useState(new Set());
+    const [fcDeck,setFcDeck]=useState(null);
+    const [fcI,setFcI]=useState(0);
+    const [fcFlipped,setFcFlipped]=useState(false);
+    const [fcKnown,setFcKnown]=useState(0);
+    const [achievements,setAchievements]=useState(new Set());
+    const [showAch,setShowAch]=useState(null);
+    const timerRef=useRef(null);
+
+    const C1="#10B981"; // primary green
+    const C2="#059669"; // darker green
+    const C3="#34D399"; // lighter green
+
+    const levels=[
+        {xp:0,n:"Anfänger",icon:"🌱"},
+        {xp:50,n:"Wortlehrling",icon:"📖"},
+        {xp:150,n:"Grammatiker",icon:"✏️"},
+        {xp:300,n:"Sprachkenner",icon:"🎯"},
+        {xp:500,n:"Formulierer",icon:"💬"},
+        {xp:750,n:"Stilist",icon:"🎨"},
+        {xp:1050,n:"Satzmeister",icon:"⚡"},
+        {xp:1400,n:"Sprachbauer",icon:"🏗️"},
+        {xp:1800,n:"Sprachvirtuose",icon:"🎵"},
+        {xp:2250,n:"Sprachmeister",icon:"👑"}
+    ];
+
+    const ACHS=[
+        {id:"first",n:"Erste Schritte",d:"Je eerste vraag correct!",icon:"🎉",check:(s,st)=>Object.values(s).some(v=>v.c>0)},
+        {id:"streak5",n:"Fünfer-Serie",d:"5 vragen op rij correct",icon:"🔥",check:(s,st)=>st>=5},
+        {id:"streak10",n:"Zehner-Serie",d:"10 vragen op rij correct",icon:"💥",check:(s,st)=>st>=10},
+        {id:"half",n:"Halbzeit",d:"50% van alle vragen correct",icon:"⭐",check:(s)=>Object.values(s).filter(v=>v.c>0).length>=40},
+        {id:"allsec",n:"Allrounder",d:"In elke sectie minstens 1 vraag correct",icon:"🌟",check:(s)=>{const secs=new Set(QUESTIONS.filter(q=>s[q.id]?.c>0).map(q=>q.sec));return secs.size>=4;}},
+        {id:"master",n:"Meisterschaft",d:"Alle 80 vragen minstens 1x correct",icon:"👑",check:(s)=>Object.values(s).filter(v=>v.c>0).length>=80}
+    ];
+
+    const checkAch=useCallback((newStats,newStreak)=>{
+        ACHS.forEach(a=>{
+            if(!achievements.has(a.id)&&a.check(newStats,newStreak)){
+                const na=new Set(achievements);na.add(a.id);setAchievements(na);
+                setShowAch(a);setTimeout(()=>setShowAch(null),3000);
+            }
+        });
+    },[achievements]);
+
+    const cur=useMemo(()=>levels.reduce((p,c)=>c.xp<=xp?c:p),[xp]);
+    const nxt=useMemo(()=>{const i=levels.findIndex(l=>l===cur);return levels[i+1]||cur;},[cur]);
+    const lvlPct=nxt===cur?100:Math.min(100,((xp-cur.xp)/(nxt.xp-cur.xp))*100);
+
+    const [total,mastered]=useMemo(()=>{
+        const all=QUESTIONS.length;
+        const ok=Object.values(stats).filter(s=>s.c>0).length;
+        return [all,ok];
+    },[stats]);
+    const pct=total>0?Math.round(mastered/total*100):0;
+    const canTest=pct>=50;
+
+    const smartSort=(qs)=>{
+        return qs.sort((a,b)=>{
+            const sa=stats[a.id],sb=stats[b.id];
+            const wa=weakPoints.has(a.id)?-2:0;
+            const wb=weakPoints.has(b.id)?-2:0;
+            const ca=sa?.c||0, cb=sb?.c||0;
+            return (ca+wa)-(cb+wb)+Math.random()-0.5;
+        });
+    };
+
+    const goPractice=(sec)=>{const qs=sec?QUESTIONS.filter(q=>q.sec===sec):[...QUESTIONS];setPqs(smartSort(qs));setPi(0);setPw(false);setView("practice");};
+    const goWeakPoints=()=>{const weak=QUESTIONS.filter(q=>weakPoints.has(q.id));if(weak.length===0){alert("Je hebt nog geen vragen fout beantwoord!");return;}setPqs(weak.sort(()=>0.5-Math.random()));setPi(0);setPw(false);setView("practice");};
+    const goTest=()=>{
+        const qs=[];const secs=["spr","schr","verb","part"];
+        secs.forEach(s=>{const sq=QUESTIONS.filter(q=>q.sec===s).sort(()=>0.5-Math.random()).slice(0,5);qs.push(...sq);});
+        setTqs(qs.sort(()=>0.5-Math.random()));setTi(0);setTw(false);setTsc(0);setTtm(0);setTdn(false);
+        if(timerRef.current)clearInterval(timerRef.current);
+        timerRef.current=setInterval(()=>setTtm(tm=>tm+1),1000);
+        setView("test");
+    };
+    const goFlash=(deck)=>{setFcDeck(deck);setFcI(0);setFcFlipped(false);setFcKnown(0);setView("flash");};
+
+    const confetti=()=>{for(let i=0;i<40;i++){const el=document.createElement("div");el.className="confetti";el.style.left=Math.random()*window.innerWidth+"px";el.style.backgroundColor=[C1,C2,C3,"#6EE7B7","#A7F3D0"][Math.floor(Math.random()*5)];el.style.borderRadius=Math.random()>0.5?"50%":"0";document.body.appendChild(el);setTimeout(()=>el.remove(),2500);}};
+    const fmt=(s)=>`${Math.floor(s/60)}:${(s%60).toString().padStart(2,"0")}`;
+
+    const onPA=(ans)=>{setPw(true);const q=pQs[pI];let ok=false;
+    if(q.type==="mc")ok=ans===q.ans;else if(q.type==="tf")ok=ans===q.ans;else if(q.type==="fill")ok=ans.trim().toLowerCase()===q.ans.toLowerCase();else if(q.type==="open")ok=q.kw.filter(k=>ans.toLowerCase().includes(k.toLowerCase())).length>=Math.ceil(q.kw.length*0.4);
+    const ns={...stats,[q.id]:{c:(stats[q.id]?.c||0)+(ok?1:0),w:(stats[q.id]?.w||0)+(ok?0:1)}};
+    setStats(ns);
+    if(ok){confetti();setXp(x=>x+(streak>=4?15:10));const newS=streak+1;setStreak(newS);if(newS>bestStreak)setBestStreak(newS);checkAch(ns,newS);
+    }else{setStreak(0);setWeakPoints(wp=>{const n=new Set(wp);n.add(q.id);return n;});}};
+    const nextP=()=>{if(pI<pQs.length-1){setPi(pI+1);setPw(false);}else{setView("dash");}};
+
+    const onTA=(ans)=>{setTw(true);const q=tQs[tI];let ok=false;
+    if(q.type==="mc")ok=ans===q.ans;else if(q.type==="tf")ok=ans===q.ans;else if(q.type==="fill")ok=ans.trim().toLowerCase()===q.ans.toLowerCase();else if(q.type==="open")ok=q.kw.filter(k=>ans.toLowerCase().includes(k.toLowerCase())).length>=Math.ceil(q.kw.length*0.4);
+    if(ok)setTsc(s=>s+1);};
+    const nextT=()=>{if(tI<tQs.length-1){setTi(tI+1);setTw(false);}else{if(timerRef.current)clearInterval(timerRef.current);setTdn(true);}};
+
+    /* WELCOME */
+    if(!started)return <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+        <div style={{textAlign:"center",maxWidth:400}} className="pop">
+            <div style={{fontSize:80,marginBottom:20}}>🇩🇪</div>
+            <h1 style={{fontSize:36,fontWeight:800,color:C1,marginBottom:8,textShadow:`0 0 20px rgba(16,185,129,0.3)`}}>Deutsch Meister</h1>
+            <p style={{color:"#94A3B8",marginBottom:28}}>VWO 3 — Grammatik, Sprach- & Schreibmittel</p>
+            <input value={name} onChange={e=>setName(e.target.value)} placeholder="Dein Name..." onKeyDown={e=>e.key==="Enter"&&name.trim()&&setStarted(true)}
+                style={{width:"100%",padding:14,borderRadius:12,border:`2px solid #334155`,background:"#0F172A",color:"#E2E8F0",fontSize:16,textAlign:"center",marginBottom:14,outline:"none"}}/>
+            <button onClick={()=>name.trim()&&setStarted(true)} style={{width:"100%",padding:14,borderRadius:12,border:"none",background:name?`linear-gradient(90deg,${C1},${C2})`:"#334155",color:name?"#fff":"#64748B",fontSize:16,fontWeight:700,cursor:name?"pointer":"default"}}>Los geht's! 🚀</button>
+        </div>
+    </div>;
+
+    /* ACHIEVEMENT POPUP */
+    const achPopup=showAch?<div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"linear-gradient(135deg,#065F46,#047857)",padding:"16px 28px",borderRadius:16,border:`2px solid ${C3}`,display:"flex",alignItems:"center",gap:12,boxShadow:"0 8px 32px rgba(16,185,129,0.3)"}} className="slideUp">
+        <span style={{fontSize:32}}>{showAch.icon}</span>
+        <div><div style={{fontWeight:700,color:"#fff"}}>{showAch.n}</div><div style={{color:"#A7F3D0",fontSize:13}}>{showAch.d}</div></div>
+    </div>:null;
+
+    /* THEORY */
+    if(view==="theory"){const topics=THEORY[thSec]||[];return <div style={{minHeight:"100vh",padding:20,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+        {achPopup}
+        <div style={{maxWidth:750,margin:"0 auto"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+                <button onClick={()=>setView("dash")} style={{background:"#334155",border:"none",color:"#E2E8F0",padding:"8px 16px",borderRadius:8,cursor:"pointer"}}>← Terug</button>
+                <h2 style={{color:C1,fontSize:18}}>Theorie: {thSec==="spr"?"Sprachmittel":thSec==="schr"?"Schreibmittel":thSec==="verb"?"Verben":"Partizip"}</h2><div/>
+            </div>
+            <div style={{display:"flex",gap:8,marginBottom:16,flexWrap:"wrap"}}>
+                {[["spr","Sprachmittel"],["schr","Schreibmittel"],["verb","Verben"],["part","Partizip"]].map(([s,l])=><button key={s} onClick={()=>setThSec(s)} style={{flex:1,minWidth:80,padding:10,borderRadius:8,border:"none",background:thSec===s?C1:"#334155",color:thSec===s?"#0F172A":"#E2E8F0",fontWeight:700,fontSize:12,cursor:"pointer"}}>{l}</button>)}
+            </div>
+            {topics.map((t,i)=><TheoryTopic key={thSec+"-"+i} topic={t}/>)}
+            <button onClick={()=>goPractice(thSec)} style={{width:"100%",marginTop:16,padding:14,borderRadius:12,border:"none",background:C1,color:"#0F172A",fontWeight:700,fontSize:15,cursor:"pointer"}}>💪 Oefenen</button>
+        </div>
+    </div>;}
+
+    /* FLASHCARDS */
+    if(view==="flash"&&fcDeck){
+        const deck=FLASHCARDS[fcDeck];
+        const cards=deck.cards;
+        const card=cards[fcI];
+        const done=fcI>=cards.length;
+        if(done)return <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+            <div style={{textAlign:"center",background:"#1E293B",borderRadius:20,padding:40,maxWidth:440,border:`1px solid #334155`}} className="pop">
+                <div style={{fontSize:60}}>🃏</div>
+                <h2 style={{fontSize:24,fontWeight:800,color:C1,margin:"12px 0"}}>Flashcards klaar!</h2>
+                <div style={{fontSize:44,fontWeight:800}}>{fcKnown}/{cards.length}</div>
+                <div style={{color:"#94A3B8",fontSize:16}}>gewusst</div>
+                <button onClick={()=>setView("dash")} style={{marginTop:20,padding:"14px 32px",borderRadius:12,border:"none",background:C1,color:"#0F172A",fontSize:16,fontWeight:700,cursor:"pointer"}}>Terug</button>
+            </div>
+        </div>;
+        return <div style={{minHeight:"100vh",padding:20,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+            {achPopup}
+            <div style={{maxWidth:500,margin:"0 auto"}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                    <button onClick={()=>setView("dash")} style={{background:"#334155",border:"none",color:"#E2E8F0",padding:"8px 14px",borderRadius:8,cursor:"pointer"}}>Stop</button>
+                    <span style={{color:"#64748B",fontSize:14}}>🃏 {fcI+1}/{cards.length}</span>
+                </div>
+                <Bar pct={(fcI+1)/cards.length*100} color={C1}/>
+                <div onClick={()=>setFcFlipped(!fcFlipped)} style={{marginTop:24,background:fcFlipped?"#065F46":"#1E293B",borderRadius:20,padding:40,border:`2px solid ${fcFlipped?C1:"#334155"}`,textAlign:"center",cursor:"pointer",minHeight:200,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",transition:"all 0.3s"}} className={fcFlipped?"flipIn":""}>
+                    <div style={{fontSize:14,color:fcFlipped?C3:"#64748B",marginBottom:12}}>{fcFlipped?"ANTWOORD":"VRAAG"} (klik om te draaien)</div>
+                    <div style={{fontSize:28,fontWeight:700,color:fcFlipped?"#fff":"#E2E8F0"}}>{fcFlipped?card.b:card.f}</div>
+                    <div style={{marginTop:12}}><SpeakBtn text={fcFlipped?card.b:card.f.replace(/___/g,card.b)} size={22}/></div>
+                </div>
+                {fcFlipped&&<div style={{display:"flex",gap:12,marginTop:16}}>
+                    <button onClick={()=>{setFcI(fcI+1);setFcFlipped(false);}} style={{flex:1,padding:14,borderRadius:12,border:"2px solid #EF4444",background:"transparent",color:"#EF4444",fontWeight:700,cursor:"pointer",fontSize:15}}>✗ Niet gewusst</button>
+                    <button onClick={()=>{setFcKnown(fcKnown+1);setXp(x=>x+3);setFcI(fcI+1);setFcFlipped(false);}} style={{flex:1,padding:14,borderRadius:12,border:"none",background:C1,color:"#0F172A",fontWeight:700,cursor:"pointer",fontSize:15}}>✓ Gewusst!</button>
+                </div>}
+            </div>
+        </div>;
+    }
+
+    /* PRACTICE */
+    if(view==="practice"){const q=pQs[pI];if(!q)return null;return <div style={{minHeight:"100vh",padding:20,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+        {achPopup}
+        <div style={{maxWidth:650,margin:"0 auto"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <button onClick={()=>{setView("dash");setPw(false);}} style={{background:"#334155",border:"none",color:"#E2E8F0",padding:"8px 14px",borderRadius:8,cursor:"pointer"}}>Stop</button>
+                <span style={{color:"#64748B",fontSize:14}}>Vraag {pI+1}/{pQs.length}</span>
+            </div>
+            <Bar pct={(pI+1)/pQs.length*100} color={C1}/>
+            <div style={{marginTop:20}}><QCard key={q.id+"-"+pI} q={q} onAnswer={onPA} onNext={nextP} waiting={pW} c1={C1}/></div>
+            {streak>=3&&<div style={{textAlign:"center",marginTop:14,fontSize:18,color:C1}}>🔥 {streak}x streak! {streak>=5?"Super!":""}{streak>=10?"Unglaublich!":""}</div>}
+        </div>
+    </div>;}
+
+    /* TEST */
+    if(view==="test"){if(tDn){const grade=(tSc/20*10).toFixed(1);const pass=parseFloat(grade)>=8;return <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}>
+        <div style={{textAlign:"center",background:"#1E293B",borderRadius:20,padding:40,maxWidth:440,border:"1px solid #334155"}} className="pop">
+            <div style={{fontSize:60}}>{pass?"🏆":"📚"}</div>
+            <h2 style={{fontSize:24,fontWeight:800,color:pass?C1:"#F59E0B",margin:"12px 0"}}>{pass?"Ausgezeichnet!":"Noch ein bisschen üben"}</h2>
+            <div style={{fontSize:44,fontWeight:800}}>{tSc}/20</div>
+            <div style={{color:"#94A3B8",fontSize:18,margin:"8px 0"}}>Cijfer: {grade}</div>
+            <div style={{color:"#64748B",marginBottom:16}}>Tijd: {fmt(tTm)}</div>
+            {parseFloat(grade)>=8&&<div style={{color:C3,fontSize:14,marginBottom:12}}>🎉 Je bent klaar voor de toets!</div>}
+            <button onClick={()=>setView("dash")} style={{marginTop:20,padding:"14px 32px",borderRadius:12,border:"none",background:C1,color:"#0F172A",fontSize:16,fontWeight:700,cursor:"pointer"}}>Terug</button>
+        </div>
+    </div>;}
+    const q=tQs[tI];if(!q)return null;return <div style={{minHeight:"100vh",padding:20,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+        {achPopup}
+        <div style={{maxWidth:650,margin:"0 auto"}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:14}}>
+                <span style={{color:"#EF4444",fontWeight:700}}>EINDTOETS</span>
+                <span style={{color:"#64748B"}}>Vraag {tI+1}/20</span>
+                <span style={{color:C1,fontWeight:600}}>{fmt(tTm)}</span>
+            </div>
+            <Bar pct={(tI+1)/20*100} color="#EF4444"/>
+            <div style={{marginTop:20}}><QCard key={q.id+"-t"+tI} q={q} onAnswer={onTA} onNext={nextT} waiting={tW} c1={C1}/></div>
+        </div>
+    </div>;}
+
+    /* DASHBOARD */
+    const secInfo=(sec)=>{const qs=QUESTIONS.filter(q=>q.sec===sec);const ok=qs.filter(q=>stats[q.id]?.c>0).length;return{total:qs.length,ok,pct:qs.length?Math.round(ok/qs.length*100):0};};
+    const sn={"spr":"Sprachmittel","schr":"Schreibmittel","verb":"Verben & Vervoegingen","part":"Partizip & Sterke werkwoorden"};
+    const si={"spr":"💬","schr":"✍️","verb":"🔄","part":"📋"};
+
+    return <div style={{minHeight:"100vh",padding:20,background:"linear-gradient(135deg,#0F172A,#1E293B)"}}>
+        {achPopup}
+        <div style={{maxWidth:800,margin:"0 auto"}}>
+            {/* HEADER */}
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+                <div><h1 style={{fontSize:22,fontWeight:800,color:C1}}>🇩🇪 Deutsch Meister</h1><p style={{color:"#64748B",fontSize:14}}>Hallo, {name}!</p></div>
+                <div style={{textAlign:"right"}}><div style={{color:C1,fontWeight:700,fontSize:18}}>{cur.icon} {xp} XP</div><div style={{color:"#94A3B8",fontSize:13}}>{cur.n}</div></div>
+            </div>
+
+            {/* STATS ROW */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12,marginBottom:20}}>
+                <div style={{background:"#1E293B",borderRadius:16,padding:16,border:"1px solid #334155",textAlign:"center"}}>
+                    <Donut pct={pct} color={C1}/>
+                    <div style={{fontWeight:700,fontSize:14,marginTop:8}}>{mastered}/{total}</div>
+                    <div style={{color:"#94A3B8",fontSize:11}}>vragen correct</div>
+                </div>
+                <div style={{background:"#1E293B",borderRadius:16,padding:16,border:"1px solid #334155"}}>
+                    <div style={{color:"#94A3B8",fontSize:11,marginBottom:6}}>LEVEL</div>
+                    <div style={{fontWeight:700,fontSize:15,marginBottom:4}}>{cur.icon} {cur.n}</div>
+                    <Bar pct={lvlPct} color={C1} h={6}/>
+                    <div style={{color:"#64748B",fontSize:11,marginTop:4}}>Nog {Math.max(0,nxt.xp-xp)} XP → {nxt.n}</div>
+                </div>
+                <div style={{background:"#1E293B",borderRadius:16,padding:16,border:"1px solid #334155",textAlign:"center"}}>
+                    <div style={{fontSize:32}}>🔥</div>
+                    <div style={{fontWeight:700,fontSize:20}}>{bestStreak}</div>
+                    <div style={{color:"#94A3B8",fontSize:11}}>beste streak</div>
+                    <div style={{marginTop:6,display:"flex",gap:4,justifyContent:"center",flexWrap:"wrap"}}>
+                        {ACHS.filter(a=>achievements.has(a.id)).map(a=><span key={a.id} title={a.n} style={{fontSize:16}}>{a.icon}</span>)}
+                    </div>
+                </div>
+            </div>
+
+            {/* FLASHCARDS */}
+            <div style={{background:"#1E293B",borderRadius:16,padding:16,border:"1px solid #334155",marginBottom:16}}>
+                <h3 style={{fontWeight:700,marginBottom:10,fontSize:15}}>🃏 Flashcards — snel herhalen</h3>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                    {Object.entries(FLASHCARDS).map(([k,v])=><button key={k} onClick={()=>goFlash(k)} style={{padding:10,borderRadius:8,border:`1px solid #334155`,background:"#0F172A",color:"#E2E8F0",cursor:"pointer",fontWeight:600,fontSize:12,textAlign:"left"}}>
+                        🃏 {v.title} <span style={{color:"#64748B"}}>({v.cards.length})</span>
+                    </button>)}
+                </div>
+            </div>
+
+            {/* TIPS */}
+            <button onClick={()=>setShowTips(!showTips)} style={{width:"100%",padding:12,borderRadius:10,border:`1px solid ${C1}`,background:showTips?"#065F46":"#1E293B",color:C1,fontSize:14,fontWeight:700,cursor:"pointer",marginBottom:16}}>📋 Studietips & toetsadvies</button>
+            {showTips&&<div style={{background:"#1E293B",borderRadius:12,padding:20,border:"1px solid #334155",marginBottom:16}}>
+                <div style={{background:"#7F1D1D",padding:12,borderRadius:8,marginBottom:14,fontSize:14,fontWeight:600}}>🎯 {TIPS.note}</div>
+                {["spr","schr","verb","part"].map(s=><div key={s} style={{marginBottom:12,paddingBottom:12,borderBottom:"1px solid #334155"}}>
+                    <div style={{color:C1,fontWeight:700,marginBottom:4}}>{si[s]} {sn[s]}</div>
+                    <div style={{color:"#94A3B8",fontSize:13}}>📌 {TIPS.tables[s]}</div>
+                    <div style={{color:"#94A3B8",fontSize:13}}>💪 {TIPS.ex[s]}</div>
+                </div>)}
+            </div>}
+
+            {/* SECTIONS */}
+            {["spr","schr","verb","part"].map(sec=>{const s=secInfo(sec);const col=s.pct>=80?C1:s.pct>=40?"#F59E0B":"#64748B";
+            return <div key={sec} style={{background:"#1E293B",borderRadius:16,padding:20,border:"1px solid #334155",marginBottom:12}} className="slideUp">
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+                    <h3 style={{fontWeight:700,fontSize:15}}>{si[sec]} {sn[sec]}</h3><span style={{color:col,fontWeight:700}}>{s.pct}%</span>
+                </div>
+                <Bar pct={s.pct} color={col}/>
+                <div style={{display:"flex",gap:8,marginTop:12}}>
+                    <button onClick={()=>{setThSec(sec);setView("theory");}} style={{flex:1,padding:10,borderRadius:8,border:"none",background:"#334155",color:"#E2E8F0",cursor:"pointer",fontWeight:600,fontSize:13}}>📖 Theorie</button>
+                    <button onClick={()=>goPractice(sec)} style={{flex:1,padding:10,borderRadius:8,border:"none",background:C1,color:"#0F172A",cursor:"pointer",fontWeight:600,fontSize:13}}>💪 Oefenen</button>
+                </div>
+            </div>;})}
+
+            {/* BOTTOM BUTTONS */}
+            <button onClick={()=>goPractice(null)} style={{width:"100%",padding:14,borderRadius:12,border:"none",background:`linear-gradient(90deg,${C1},${C2})`,color:"#fff",fontSize:15,fontWeight:700,cursor:"pointer",marginBottom:12}}>🎯 Alles oefenen (smart mix)</button>
+            <button onClick={goWeakPoints} style={{width:"100%",padding:14,borderRadius:12,border:`2px solid ${C1}`,background:"#1E293B",color:C1,fontSize:15,fontWeight:700,cursor:"pointer",marginBottom:12}}>🔁 Zwakke punten ({weakPoints.size})</button>
+            {canTest?<button onClick={goTest} className="pulse" style={{width:"100%",padding:14,borderRadius:12,border:"none",background:`linear-gradient(90deg,${C1},#EF4444)`,color:"#fff",fontSize:15,fontWeight:700,cursor:"pointer"}}>🧪 Eindtoets (20 vragen)</button>
+            :<div style={{textAlign:"center",padding:14,color:"#64748B",fontSize:14}}>🔒 Eindtoets bij 50% correct ({pct}%/50%)</div>}
+        </div>
+    </div>;
+};
+
+/* ==================== COMPONENTS ==================== */
+const Bar=({pct=0,color="#10B981",h=8})=><div style={{width:"100%",height:h,background:"#334155",borderRadius:999,overflow:"hidden"}}>
+    <div style={{height:"100%",width:pct+"%",background:color,transition:"width 0.4s ease",borderRadius:999}}/>
+</div>;
+
+const Donut=({pct=0,color="#10B981"})=>{const r=40;const c=2*Math.PI*r;const offset=c-pct/100*c;return <svg width={100} height={100} viewBox="0 0 100 100" style={{transform:"rotate(-90deg)",display:"block",margin:"0 auto"}}>
+    <circle cx={50} cy={50} r={r} fill="none" stroke="#334155" strokeWidth={8}/>
+    <circle cx={50} cy={50} r={r} fill="none" stroke={color} strokeWidth={8} strokeDasharray={c} strokeDashoffset={offset} strokeLinecap="round" style={{transition:"stroke-dashoffset 0.5s ease"}}/>
+    <text x={50} y={58} textAnchor="middle" fontSize={20} fontWeight={700} fill="#E2E8F0" style={{transform:"rotate(90deg)",transformOrigin:"50% 50%"}}>{Math.round(pct)}%</text>
+</svg>;};
+
+const TheoryTopic=({topic})=>{const [exp,setExp]=useState(false);return <div style={{background:"#334155",borderRadius:12,marginBottom:8,overflow:"hidden"}}>
+    <button onClick={()=>setExp(!exp)} style={{width:"100%",padding:14,border:"none",background:"transparent",color:"#E2E8F0",textAlign:"left",fontWeight:600,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        {topic.title} <span style={{fontSize:16}}>{exp?"▼":"▶"}</span>
+    </button>
+    {exp&&<div style={{padding:14,background:"#1E293B",borderTop:"1px solid #475569",color:"#E2E8F0",fontSize:13,lineHeight:1.7,whiteSpace:"pre-wrap",fontFamily:"'Inter',monospace"}}>
+        {topic.content.split("\n").map((line,i)=>{
+            const deMatch=line.match(/→\s*(.+)/);
+            const hasDe=deMatch||/^[A-ZÄÖÜ][a-zäöüß]/.test(line.trim());
+            return <div key={i} style={{display:"flex",alignItems:"flex-start",gap:2}}>
+                <span style={{flex:1}}>{line}</span>
+                {hasDe&&line.trim().length>2&&<SpeakBtn text={deMatch?deMatch[1]:line.trim()} size={14}/>}
+            </div>;
+        })}
+    </div>}
+</div>;};
+
+const QCard=({q,onAnswer,onNext,waiting,c1="#10B981"})=>{const [ans,setAns]=useState("");const [show,setShow]=useState(false);
+    const subm=()=>{if(!ans.trim())return;onAnswer(ans);setShow(true);};
+    const isCorrect=(a)=>{
+        if(q.type==="mc")return a===q.ans;
+        if(q.type==="tf")return a===q.ans;
+        if(q.type==="fill")return a.trim().toLowerCase()===q.ans.toLowerCase();
+        if(q.type==="open")return q.kw.filter(k=>a.toLowerCase().includes(k.toLowerCase())).length>=Math.ceil(q.kw.length*0.4);
+        return false;
+    };
+    const secLabel={"spr":"Sprachmittel","schr":"Schreibmittel","verb":"Verben","part":"Partizip"}[q.sec]||"";
+
+    if(q.type==="mc")return <div style={{background:"#1E293B",borderRadius:16,padding:20,border:"1px solid #334155"}}>
+        <div style={{fontSize:11,color:"#64748B",marginBottom:8}}>{secLabel}</div>
+        <h2 style={{fontSize:17,fontWeight:700,marginBottom:20,lineHeight:1.5}}>{q.q}</h2>
+        <div style={{display:"grid",gap:10}}>
+            {q.opts.map((o,i)=>{
+                const picked=show&&ans===i;const correct=show&&i===q.ans;
+                return <div key={i} style={{display:"flex",alignItems:"center",gap:4}}>
+                    <button onClick={()=>{if(waiting)return;setAns(i);onAnswer(i);setShow(true);}} disabled={waiting} style={{flex:1,padding:12,borderRadius:8,border:`2px solid ${correct?"#10B981":picked&&!correct?"#EF4444":"#334155"}`,background:correct?"#065F46":picked&&!correct?"#7F1D1D":"#0F172A",color:"#E2E8F0",textAlign:"left",cursor:waiting?"default":"pointer",opacity:waiting&&!picked&&!correct?0.5:1,transition:"all 0.2s"}}>
+                        <span style={{fontWeight:600}}>{String.fromCharCode(65+i)}.</span> {o}
+                    </button>
+                    <SpeakBtn text={o} size={16}/>
+                </div>;
+            })}
+        </div>
+        {show&&<div style={{marginTop:16,padding:14,background:"#1E293B",borderRadius:8,border:`2px solid ${isCorrect(ans)?c1:"#EF4444"}`}}>
+            <div style={{fontWeight:700,marginBottom:8,color:isCorrect(ans)?c1:"#EF4444"}}>{isCorrect(ans)?"✓ Richtig!":"✗ Falsch"} <SpeakBtn text={q.opts[q.ans]} size={16}/></div>
+            <div style={{color:"#E2E8F0",fontSize:13}}>{q.expl}</div>
+            <button onClick={()=>{onNext();setAns("");setShow(false);}} style={{marginTop:12,padding:"8px 16px",borderRadius:6,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:"pointer"}}>Volgende →</button>
+        </div>}
+    </div>;
+
+    if(q.type==="tf")return <div style={{background:"#1E293B",borderRadius:16,padding:20,border:"1px solid #334155"}}>
+        <div style={{fontSize:11,color:"#64748B",marginBottom:8}}>{secLabel}</div>
+        <h2 style={{fontSize:17,fontWeight:700,marginBottom:20,lineHeight:1.5}}>{q.q} <SpeakBtn text={extractDE(q)} size={16}/></h2>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            {[{l:"Juist ✓",v:true},{l:"Onjuist ✗",v:false}].map(o=>{
+                const picked=show&&ans===o.v;const correct=show&&o.v===q.ans;
+                return <button key={o.l} onClick={()=>{if(waiting)return;setAns(o.v);onAnswer(o.v);setShow(true);}} disabled={waiting} style={{padding:14,borderRadius:8,border:`2px solid ${correct?c1:picked&&!correct?"#EF4444":"#334155"}`,background:correct?"#065F46":picked&&!correct?"#7F1D1D":"#0F172A",color:"#E2E8F0",cursor:waiting?"default":"pointer",fontWeight:700,opacity:waiting&&!picked&&!correct?0.5:1}}>{o.l}</button>;
+            })}
+        </div>
+        {show&&<div style={{marginTop:16,padding:14,borderRadius:8,border:`2px solid ${isCorrect(ans)?c1:"#EF4444"}`}}>
+            <div style={{fontWeight:700,marginBottom:8,color:isCorrect(ans)?c1:"#EF4444"}}>{isCorrect(ans)?"✓ Richtig!":"✗ Falsch"}</div>
+            <div style={{color:"#E2E8F0",fontSize:13}}>{q.expl}</div>
+            <button onClick={()=>{onNext();setAns("");setShow(false);}} style={{marginTop:12,padding:"8px 16px",borderRadius:6,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:"pointer"}}>Volgende →</button>
+        </div>}
+    </div>;
+
+    if(q.type==="fill")return <div style={{background:"#1E293B",borderRadius:16,padding:20,border:"1px solid #334155"}}>
+        <div style={{fontSize:11,color:"#64748B",marginBottom:8}}>{secLabel}</div>
+        <h2 style={{fontSize:17,fontWeight:700,marginBottom:20,lineHeight:1.5}}>{q.q}</h2>
+        <input value={ans} onChange={e=>setAns(e.target.value)} onKeyDown={e=>e.key==="Enter"&&!waiting&&subm()} placeholder="Typ je antwoord..." disabled={waiting} style={{width:"100%",padding:12,borderRadius:8,border:"2px solid #334155",background:"#0F172A",color:"#E2E8F0",marginBottom:12,outline:"none",fontSize:16}}/>
+        <button onClick={subm} disabled={waiting} style={{width:"100%",padding:12,borderRadius:8,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:waiting?"default":"pointer",opacity:waiting?0.6:1}}>Controleer</button>
+        {show&&<div style={{marginTop:16,padding:14,borderRadius:8,border:`2px solid ${isCorrect(ans)?c1:"#EF4444"}`}}>
+            <div style={{fontWeight:700,marginBottom:8,color:isCorrect(ans)?c1:"#EF4444"}}>{isCorrect(ans)?"✓ Richtig!":"✗ Falsch"}</div>
+            <div style={{color:"#E2E8F0",fontSize:13}}>Antwoord: <strong>{q.ans}</strong> <SpeakBtn text={q.ans} size={16}/></div>
+            <div style={{color:"#E2E8F0",fontSize:13,marginTop:4}}>{q.expl}</div>
+            <button onClick={()=>{onNext();setAns("");setShow(false);}} style={{marginTop:12,padding:"8px 16px",borderRadius:6,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:"pointer"}}>Volgende →</button>
+        </div>}
+    </div>;
+
+    if(q.type==="open")return <div style={{background:"#1E293B",borderRadius:16,padding:20,border:"1px solid #334155"}}>
+        <div style={{fontSize:11,color:"#64748B",marginBottom:8}}>{secLabel}</div>
+        <h2 style={{fontSize:17,fontWeight:700,marginBottom:20,lineHeight:1.5}}>{q.q}</h2>
+        <textarea value={ans} onChange={e=>setAns(e.target.value)} onKeyDown={e=>(e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!waiting&&subm()} placeholder="Typ je antwoord... (Ctrl+Enter om te controleren)" disabled={waiting} style={{width:"100%",padding:12,borderRadius:8,border:"2px solid #334155",background:"#0F172A",color:"#E2E8F0",marginBottom:12,outline:"none",minHeight:80,fontFamily:"Inter",resize:"none",fontSize:15}}/>
+        <button onClick={subm} disabled={waiting} style={{width:"100%",padding:12,borderRadius:8,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:waiting?"default":"pointer",opacity:waiting?0.6:1}}>Controleer</button>
+        {show&&<div style={{marginTop:16,padding:14,borderRadius:8,border:`2px solid ${isCorrect(ans)?c1:"#EF4444"}`}}>
+            <div style={{fontWeight:700,marginBottom:8,color:isCorrect(ans)?c1:"#EF4444"}}>{isCorrect(ans)?"✓ Goed antwoord!":"✗ Onvolledig"}</div>
+            <div style={{color:"#E2E8F0",fontSize:13}}>{q.expl} <SpeakBtn text={q.expl} size={16}/></div>
+            <button onClick={()=>{onNext();setAns("");setShow(false);}} style={{marginTop:12,padding:"8px 16px",borderRadius:6,border:"none",background:c1,color:"#0F172A",fontWeight:700,cursor:"pointer"}}>Volgende →</button>
+        </div>}
+    </div>;
+
+    return null;
+};
+
+ReactDOM.render(<App/>, document.getElementById("root"));
+</script>
+</body>
+</html>
